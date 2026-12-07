@@ -134,7 +134,7 @@ async function run() {
         return res.end('{"error":{"message":"invalid key"}}');
       }
       if (j.model === 'm-429') {
-        res.writeHead(429);
+        res.writeHead(429, { 'Retry-After': '0.3' });
         return res.end('{"error":{"message":"rate limit"}}');
       }
       if (j.model === 'm-o3') {

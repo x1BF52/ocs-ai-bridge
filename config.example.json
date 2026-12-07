@@ -6,7 +6,7 @@
   "temperature": 0.2,
   "maxTokens": 2048,
   "timeoutMs": 90000,
-  "minIntervalMs": 3000,
+  "minIntervalMs": 500,
   "retriesPerModel": 2,
   "cacheSize": 600,
   "authHeader": "Authorization",

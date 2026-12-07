@@ -11,7 +11,7 @@
 
   const DEFAULTS = {
     temperature: 0.2,
-    minIntervalMs: 3000,
+    minIntervalMs: 500,
     retriesPerModel: 2,
     timeoutSec: 90,
     maxTokens: 2048,

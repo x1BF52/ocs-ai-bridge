@@ -138,8 +138,8 @@
         <div class="grid3">
           <div class="field">
             <div class="label"><span>请求间隔 ms</span></div>
-            <input type="number" id="minIntervalMs" class="mono" data-cfg min="0" max="120000" step="500" />
-            <div class="help">频繁 429 时调大</div>
+            <input type="number" id="minIntervalMs" class="mono" data-cfg min="0" max="120000" step="100" />
+            <div class="help">默认 500，遇 429 可调大</div>
           </div>
           <div class="field">
             <div class="label"><span>重试次数</span></div>
@@ -269,7 +269,7 @@ UDP 提供可靠传输</textarea>
         </summary>
         <dl class="faq">
           <dt>频繁出现 429 / insufficient_quota</dt>
-          <dd>上游限流或额度不足。调大「请求间隔」（建议 4000ms 以上），并在列表中多放几个备用模型。</dd>
+          <dd>上游限流或额度不足（常见于免费或低并发渠道）。可将「请求间隔」调大到 2000–4000ms，并在列表中多放几个备用模型。</dd>
           <dt>模型返回空内容</dt>
           <dd>推理模型的输出额度被思考过程耗尽，将「最大输出 tokens」调到 2048 以上，或调低「思考强度」。</dd>
           <dt>OCS 搜不到答案，日志中也没有请求</dt>
