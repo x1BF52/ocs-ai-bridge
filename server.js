@@ -13,6 +13,7 @@
  *   POST /api/test         测试上游连通性（可带草稿配置）
  *   POST /api/test-model   测试单个模型（可带草稿配置）
  *   POST /api/cache/clear  清空答案缓存
+ *   GET  /api/events       控制台连接事件流（用于关闭网页自动停止）
  *   POST /api/shutdown     停止服务
  *   GET  /api/status       运行状态 + 日志
  *
@@ -55,6 +56,7 @@ if (hasFlag('--help', '-h')) {
   --config <路径>    配置文件位置，默认同目录 config.json
   --open             启动后自动用浏览器打开控制台
   --background       在后台运行（不占用终端窗口），日志写入 ocs-ai-bridge.log
+  --no-auto-stop     关闭所有控制台网页后不自动停止服务
   --stop             停止正在后台运行的服务
   --help             显示这段帮助
 
@@ -85,6 +87,8 @@ const DEFAULTS = {
   cacheSize: 600,
   // 图片题：把 OCS 传过来的图片交给多模态模型
   vision: true,
+  // 关闭所有控制台网页后自动停止服务
+  autoStopOnClose: true,
   // 高级：适配非标准网关（Azure OpenAI、自建代理等）
   authHeader: 'Authorization',
   authPrefix: 'Bearer ',
@@ -137,6 +141,7 @@ function sanitize(c) {
   if (!out.chatPath.trim()) out.chatPath = DEFAULTS.chatPath;
   if (!out.modelsPath.trim()) out.modelsPath = DEFAULTS.modelsPath;
   out.vision = out.vision !== false && out.vision !== 'false';
+  out.autoStopOnClose = out.autoStopOnClose !== false && out.autoStopOnClose !== 'false';
   return out;
 }
 
@@ -172,6 +177,10 @@ function loadConfig() {
   if (process.env.OCS_AI_BASE) {
     merged.baseUrl = process.env.OCS_AI_BASE;
     overridden.add('baseUrl');
+  }
+  if (hasFlag('--no-auto-stop')) {
+    merged.autoStopOnClose = false;
+    overridden.add('autoStopOnClose');
   }
   cfg = sanitize(merged);
 }
@@ -825,6 +834,10 @@ function mergeConfig(base, next) {
   for (const f of STR_FIELDS) if (typeof next[f] === 'string') set(f, next[f]);
   if (typeof next.vision === 'boolean') set('vision', next.vision);
   else if (next.vision === 'true' || next.vision === 'false') set('vision', next.vision === 'true');
+  if (typeof next.autoStopOnClose === 'boolean') set('autoStopOnClose', next.autoStopOnClose);
+  else if (next.autoStopOnClose === 'true' || next.autoStopOnClose === 'false') {
+    set('autoStopOnClose', next.autoStopOnClose === 'true');
+  }
   return { merged: sanitize(merged), changed };
 }
 
@@ -860,6 +873,8 @@ function saveConfig(next) {
     cache.clear();
   }
   cacheTrim();
+  if (!cfg.autoStopOnClose) cancelAutoStop();
+  else if (hasHadUiClient && sseClients.size === 0) scheduleAutoStop();
   log(`⚙ 配置已保存：${cfg.models.join(' → ') || '（未选模型）'}，间隔 ${cfg.minIntervalMs}ms`);
   return { portChanged };
 }
@@ -945,6 +960,29 @@ const QUERY_CORS = {
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
 };
 
+// ---------------- 页面连接跟踪（关闭所有网页后自动停止） ----------------
+const sseClients = new Set();
+let hasHadUiClient = false;
+let autoStopTimer = null;
+
+function cancelAutoStop() {
+  if (autoStopTimer) {
+    clearTimeout(autoStopTimer);
+    autoStopTimer = null;
+  }
+}
+
+function scheduleAutoStop() {
+  cancelAutoStop();
+  if (!hasHadUiClient || sseClients.size > 0 || !cfg.autoStopOnClose) return;
+  autoStopTimer = setTimeout(() => {
+    autoStopTimer = null;
+    if (sseClients.size > 0 || !cfg.autoStopOnClose) return;
+    log('⏻ 所有控制台页面已关闭，服务自动停止');
+    process.exit(0);
+  }, 3000);
+}
+
 async function handleApi(req, res, p) {
   if (!originAllowed(req)) return send(res, 403, { ok: false, error: 'forbidden origin' });
   const M = req.method;
@@ -980,6 +1018,30 @@ async function handleApi(req, res, p) {
     cache.clear();
     log(`⚙ 已手动清空 ${n} 条缓存`);
     return send(res, 200, { ok: true, cleared: n });
+  }
+  if (p === '/api/events' && M === 'GET') {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    res.write(': connected\n\n');
+    sseClients.add(res);
+    hasHadUiClient = true;
+    cancelAutoStop();
+    const keepalive = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch (_) {}
+    }, 25000);
+    keepalive.unref();
+    res.on('close', () => {
+      clearInterval(keepalive);
+      sseClients.delete(res);
+      scheduleAutoStop();
+    });
+    return;
   }
   if (p === '/api/shutdown' && M === 'POST') {
     send(res, 200, { ok: true });

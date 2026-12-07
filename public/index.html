@@ -75,6 +75,10 @@
     display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 999px;
     background: var(--card); border: 1px solid var(--line); font-size: 12.5px; color: var(--muted); white-space: nowrap;
   }
+  .pill.check { cursor: pointer; user-select: none; transition: border-color .15s, color .15s; }
+  .pill.check:hover { border-color: var(--dim); color: var(--text); }
+  .pill.check input { margin: 0; accent-color: var(--accent); cursor: pointer; }
+  .pill.check:has(input:checked) { color: var(--text); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; }
   .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
   .dot.warn { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
@@ -303,6 +307,10 @@
     <div class="status">
       <span class="pill" title="服务状态"><span class="dot" id="dot"></span><span id="stateText">连接中…</span></span>
       <span class="pill mono" id="addr" title="题库服务地址">127.0.0.1</span>
+      <label class="pill check" title="开启后，关闭所有控制台网页 3 秒后自动停止服务；取消勾选可在后台常驻">
+        <input type="checkbox" id="autoStop" checked />
+        <span>关页即停</span>
+      </label>
       <button class="btn sm ghost danger" id="stopBtn" title="停止后台服务">停止服务</button>
     </div>
   </header>
@@ -595,6 +603,7 @@ UDP 提供可靠传输</textarea>
   let logRows = [];
   let logFilter = '';
   let stopping = false;
+  let es = null;
 
   // ---------------- 通用 ----------------
   function toast(msg, kind) {
@@ -673,6 +682,7 @@ UDP 提供可靠传输</textarea>
     $('chatPath').value = c.chatPath || '';
     $('modelsPath').value = c.modelsPath || '';
     $('promptAppend').value = c.promptAppend || '';
+    $('autoStop').checked = c.autoStopOnClose !== false;
     $('cfgPath').innerHTML = '配置文件：<code>' + esc(c.configPath) + '</code>';
     models = (c.models || []).slice();
     baseline = JSON.stringify(payload());
@@ -1074,6 +1084,7 @@ UDP 提供可靠传输</textarea>
       if (!d.ok) return;
       $('stopped').hidden = true;
       stopping = false;
+      connectEvents();
       if (bootId && d.bootId !== bootId) {
         // 服务重启过：日志序号归零，重新拉取配置
         lastLogId = 0;
@@ -1138,11 +1149,36 @@ UDP 提供可靠传输</textarea>
   $('stopBtn').addEventListener('click', async () => {
     if (!confirm('停止后 OCS 将无法获取答案，确定停止服务？')) return;
     stopping = true;
+    disconnectEvents();
     try { await api('/api/shutdown', {}); } catch (_) {}
     setTimeout(pollStatus, 600);
   });
 
+  $('autoStop').addEventListener('change', async () => {
+    const val = $('autoStop').checked;
+    try {
+      const d = await api('/api/config', { autoStopOnClose: val });
+      if (!d.ok) throw new Error(d.error || '设置失败');
+      if (saved) saved.autoStopOnClose = d.config.autoStopOnClose;
+      toast(val ? '已开启：关闭所有控制台页面后将自动停止服务' : '已改为后台常驻：关闭网页后服务将继续运行', 'ok');
+    } catch (e) {
+      $('autoStop').checked = !val;
+      toast(e.message, 'err');
+    }
+  });
+
+  function connectEvents() {
+    if (stopping || (es && es.readyState !== 2)) return;
+    es = new EventSource('/api/events');
+  }
+  function disconnectEvents() {
+    if (es) { es.close(); es = null; }
+  }
+  window.addEventListener('pagehide', disconnectEvents);
+  window.addEventListener('pageshow', (e) => { if (e.persisted) connectEvents(); });
+
   // ---------------- 启动 ----------------
+  connectEvents();
   loadConfig();
   pollStatus();
   setInterval(() => { if (!document.hidden) pollStatus(); }, 2500);

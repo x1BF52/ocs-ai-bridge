@@ -14,5 +14,6 @@
   "chatPath": "/chat/completions",
   "modelsPath": "/models",
   "promptAppend": "",
-  "vision": true
+  "vision": true,
+  "autoStopOnClose": true
 }
