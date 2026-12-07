@@ -114,6 +114,8 @@ async function run() {
 
   let authFailCalls = 0;
   let completionTokenUsed = false;
+  let sawReasoningEffort = null;
+  let reasoningDowngraded = false;
   const mockServer = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
@@ -145,7 +147,13 @@ async function run() {
           return res.end('{"error":{"message":"Unsupported parameter: max_tokens. Use max_completion_tokens instead."}}');
         }
         completionTokenUsed = 'max_completion_tokens' in j;
+        sawReasoningEffort = j.reasoning_effort || null;
         return res.end(JSON.stringify({ choices: [{ message: { content: '{"answer":"B"}' } }] }));
+      }
+      if (j.model === 'm-no-reason' && 'reasoning_effort' in j) {
+        reasoningDowngraded = true;
+        res.writeHead(400);
+        return res.end('{"error":{"message":"Unrecognized request argument supplied: reasoning_effort"}}');
       }
       const isPing = /收到/.test(JSON.stringify(j.messages));
       const reply = isPing
@@ -217,12 +225,12 @@ async function run() {
       assert.strictEqual(r2.data.cached, true);
     });
 
-    await test('/api/test-query 支持草稿配置且自动降级 temperature + max_completion_tokens，不写缓存', async () => {
+    await test('/api/test-query 支持草稿配置、reasoning_effort 透传与自动降级，不写缓存', async () => {
       const r = await (
         await fetch(`${B}/api/test-query`, {
           method: 'POST',
           body: JSON.stringify({
-            config: { models: ['m-o3'] },
+            config: { models: ['m-o3'], reasoningEffort: 'low' },
             question: { title: '草稿试答题', type: 'single', options: ['甲', '乙'] },
           }),
         })
@@ -231,6 +239,21 @@ async function run() {
       assert.strictEqual(r.data.answer, 'B');
       assert.strictEqual(r.data.model, 'm-o3');
       assert.strictEqual(completionTokenUsed, true);
+      assert.strictEqual(sawReasoningEffort, 'low');
+
+      // 不支持 reasoning_effort 的模型应自动省略重试成功
+      const r2 = await (
+        await fetch(`${B}/api/test-query`, {
+          method: 'POST',
+          body: JSON.stringify({
+            config: { models: ['m-no-reason'], reasoningEffort: 'medium' },
+            question: { title: '降级测试', type: 'multiple', options: ['一', '二', '三'] },
+          }),
+        })
+      ).json();
+      assert.strictEqual(r2.code, 0);
+      assert.strictEqual(r2.data.answer, 'A#C');
+      assert.strictEqual(reasoningDowngraded, true);
 
       const st = await (await fetch(`${B}/api/status`)).json();
       assert.strictEqual(st.cache, 1); // 只有前面那道 /query 在缓存里

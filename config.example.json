@@ -15,5 +15,6 @@
   "modelsPath": "/models",
   "promptAppend": "",
   "vision": true,
-  "autoStopOnClose": true
+  "autoStopOnClose": true,
+  "reasoningEffort": ""
 }

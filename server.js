@@ -189,9 +189,11 @@ function createBridgeServer(store) {
   }
   function log(...args) {
     const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-    const text = args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
-    console.log(`[${t}] ${text}`);
-    LOGS.push({ id: ++logSeq, t, lv: levelOf(text), text });
+    const raw = args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
+    console.log(`[${t}] ${raw}`);
+    const sub = /^\s{2,}/.test(raw);
+    const text = sub ? raw.trimStart() : raw;
+    LOGS.push({ id: ++logSeq, t, lv: levelOf(raw), sub, text });
     while (LOGS.length > 300) LOGS.shift();
   }
 
@@ -378,6 +380,8 @@ function createBridgeServer(store) {
 
       if (changed.size === 1 && changed.has('autoStopOnClose')) {
         log(`⚙ 关页即停：${store.current.autoStopOnClose ? '已开启' : '已关闭（后台常驻）'}`);
+      } else if (changed.size === 1 && changed.has('reasoningEffort')) {
+        log(`⚙ 思考强度：${store.current.reasoningEffort || '默认'}`);
       } else if (changed.size > 0) {
         log(`⚙ 配置已保存：${store.current.models.join(' → ') || '（未选模型）'}，间隔 ${store.current.minIntervalMs}ms`);
       }
@@ -590,13 +594,14 @@ function createBridgeServer(store) {
       const rel = path.relative(process.cwd(), store.cfgPath);
       const cfgDisplay = rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : store.cfgPath;
       log(`OCS AI Bridge v${VERSION} 已启动`);
-      log(`  控制台  : http://127.0.0.1:${PORT}/`);
-      log(`  题库地址: http://127.0.0.1:${PORT}/query`);
-      log(`  配置文件: ${cfgDisplay}`);
-      log(`  上游接口: ${endpoint || '（未配置）'}`);
-      log(`  模型列表: ${store.current.models.join(' -> ') || '（未配置）'}`);
-      if (store.overridden.length) log(`  环境变量/命令行覆盖: ${store.overridden.join(', ')}`);
-      if (!store.current.baseUrl) log('  [提示] 还没配置接口地址，打开控制台按提示填写即可');
+      log(`  控制台：http://127.0.0.1:${PORT}/`);
+      log(`  题库地址：http://127.0.0.1:${PORT}/query`);
+      log(`  配置文件：${cfgDisplay}`);
+      log(`  上游接口：${endpoint || '（未配置）'}`);
+      log(`  模型列表：${store.current.models.join(' → ') || '（未配置）'}`);
+      if (store.current.reasoningEffort) log(`  思考强度：${store.current.reasoningEffort}`);
+      if (store.overridden.length) log(`  环境变量/命令行覆盖：${store.overridden.join(', ')}`);
+      if (!store.current.baseUrl) log('  提示：尚未配置接口地址，打开控制台按步骤填写即可');
       if (hasFlag('--open')) openBrowser(`http://127.0.0.1:${PORT}/`);
     });
 

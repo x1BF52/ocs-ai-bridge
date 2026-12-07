@@ -19,6 +19,7 @@
       </div>
     </div>
     <div class="status">
+      <span class="save-badge" id="saveBadge" title="所有修改会自动保存，也可按 Ctrl+S 立即保存">已同步</span>
       <span class="pill" title="服务状态"><span class="dot" id="dot"></span><span id="stateText">连接中…</span></span>
       <span class="pill mono" id="addr" title="题库服务地址">127.0.0.1</span>
       <label class="pill check" id="autoStopWrap" title="开启后，关闭所有控制台网页 3 秒后自动停止服务；取消勾选可在后台常驻">
@@ -76,6 +77,19 @@
         <div class="row" style="margin-top:10px">
           <input type="text" id="newModel" class="mono grow" placeholder="手动输入模型名称，回车添加" spellcheck="false" />
           <button type="button" class="btn" id="addModel">添加</button>
+        </div>
+        <div class="effort-row">
+          <div class="effort-label">
+            <span>思考强度</span>
+            <span class="hint">推理模型生效，不支持时自动忽略</span>
+          </div>
+          <div class="seg" id="reasoningEffort">
+            <button type="button" data-v="" class="on">默认</button>
+            <button type="button" data-v="none">关闭</button>
+            <button type="button" data-v="low">低</button>
+            <button type="button" data-v="medium">中</button>
+            <button type="button" data-v="high">高</button>
+          </div>
         </div>
       </section>
 
@@ -188,23 +202,6 @@
         <div class="help" style="margin-top:8px">Azure OpenAI 示例：认证头 <code>api-key</code>，前缀留空，对话路径 <code>/openai/deployments/&lt;部署名&gt;/chat/completions?api-version=2024-10-21</code></div>
         <div class="help" id="cfgPath" style="margin-top:12px"></div>
       </details>
-
-      <details class="card">
-        <summary class="card-head">
-          <h2>常见问题</h2>
-          <span class="chev">▶</span>
-        </summary>
-        <dl class="faq">
-          <dt>频繁出现 429 / insufficient_quota</dt>
-          <dd>上游限流或额度不足。调大「请求间隔」（建议 4000ms 以上），并在列表中多放几个备用模型。</dd>
-          <dt>模型返回空内容</dt>
-          <dd>推理模型的输出额度被思考过程耗尽，将「最大输出 tokens」调到 2048 以上。</dd>
-          <dt>OCS 搜不到答案，日志中也没有请求</dt>
-          <dd>确认本服务在运行、OCS 配置中的端口与这里一致、<code>type</code> 为 <code>GM_xmlhttpRequest</code>。使用代理软件时，请将 127.0.0.1 加入直连规则。</dd>
-          <dt>OCS 提示题库不支持图片</dt>
-          <dd>重新复制题库配置（<code>v</code> 与 <code>images</code> 字段不可删除），并在 OCS 中开启「图片题优化」。</dd>
-        </dl>
-      </details>
     </div>
 
     <!-- ================= 右栏：运行 ================= -->
@@ -229,6 +226,7 @@
         <div class="row" style="margin-top:10px">
           <span class="hint grow" id="cacheInfo">缓存 0 条</span>
           <button type="button" class="btn xs" id="clearCache">清空缓存</button>
+          <button type="button" class="btn xs" id="logClear">清屏</button>
           <button type="button" class="btn xs" id="logExport">导出日志</button>
         </div>
       </section>
@@ -263,17 +261,29 @@ UDP 提供可靠传输</textarea>
         </div>
         <div class="result" id="qResult"></div>
       </section>
+
+      <details class="card">
+        <summary class="card-head">
+          <h2>常见问题</h2>
+          <span class="chev">▶</span>
+        </summary>
+        <dl class="faq">
+          <dt>频繁出现 429 / insufficient_quota</dt>
+          <dd>上游限流或额度不足。调大「请求间隔」（建议 4000ms 以上），并在列表中多放几个备用模型。</dd>
+          <dt>模型返回空内容</dt>
+          <dd>推理模型的输出额度被思考过程耗尽，将「最大输出 tokens」调到 2048 以上，或调低「思考强度」。</dd>
+          <dt>OCS 搜不到答案，日志中也没有请求</dt>
+          <dd>确认本服务在运行、OCS 配置中的端口与这里一致、<code>type</code> 为 <code>GM_xmlhttpRequest</code>。使用代理软件时，请将 127.0.0.1 加入直连规则。</dd>
+          <dt>OCS 提示题库不支持图片</dt>
+          <dd>重新复制题库配置（<code>v</code> 与 <code>images</code> 字段不可删除），并在 OCS 中开启「图片题优化」。</dd>
+        </dl>
+      </details>
     </div>
   </div>
 
   <footer>OCS AI Bridge · MIT License · 配置仅保存在本地 · 请遵守所在平台的使用规定</footer>
 </div>
 
-<div class="savebar" id="savebar">
-  <span class="msg">有未保存的修改</span>
-  <button type="button" class="btn ghost sm" id="revertBtn">放弃</button>
-  <button type="button" class="btn primary sm" id="saveBtn">保存 <kbd>Ctrl+S</kbd></button>
-</div>
 <div class="stopped" id="stopped" hidden>
   <div class="box">
     <h3>服务已停止</h3>

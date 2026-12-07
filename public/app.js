@@ -68,10 +68,16 @@
   // ---------------- 状态 ----------------
   let saved = null;
   let models = [];
+  let reasoningEffort = '';
   let baseline = '';
   let detected = [];
   let mstat = {};
   const testingModels = new Set();
+
+  let saveTimer = null;
+  let saving = false;
+  let saveQueued = false;
+  let badgeResetTimer = null;
 
   let runtimePort = 8787;
   let bootId = null;
@@ -176,6 +182,7 @@
       baseUrl: $('baseUrl').value.trim(),
       apiKey: $('apiKey').value.trim(),
       models: models.slice(),
+      reasoningEffort,
       temperature: Number($('temperature').value),
       maxTokens: readNum('maxTokens'),
       minIntervalMs: readNum('minIntervalMs'),
@@ -194,6 +201,25 @@
 
   function isDirty() {
     return !!saved && JSON.stringify(payload()) !== baseline;
+  }
+
+  function setSaveBadge(kind, text, revertMs) {
+    if (badgeResetTimer) {
+      clearTimeout(badgeResetTimer);
+      badgeResetTimer = null;
+    }
+    const el = $('saveBadge');
+    el.className = 'save-badge' + (kind ? ' ' + kind : '');
+    el.textContent = text;
+    if (revertMs) {
+      badgeResetTimer = setTimeout(() => {
+        if (!saving && !isDirty()) setSaveBadge('', '已同步');
+      }, revertMs);
+    }
+  }
+
+  function syncReasoningEffort() {
+    $$('#reasoningEffort button').forEach((b) => b.classList.toggle('on', b.dataset.v === reasoningEffort));
   }
 
   function fillForm(c) {
@@ -221,12 +247,15 @@
     $('autoStop').checked = c.autoStopOnClose !== false;
     $('cfgPath').innerHTML = '配置文件：<code>' + esc(c.configPath) + '</code>';
     models = (c.models || []).slice();
+    reasoningEffort = c.reasoningEffort || '';
     baseline = JSON.stringify(payload());
 
     syncProviders();
+    syncReasoningEffort();
     renderModels();
     syncHints();
     syncJson();
+    setSaveBadge('', '已同步');
   }
 
   function clearEndpointCache() {
@@ -265,7 +294,7 @@
     const kh = $('keyHelp');
     const typed = $('apiKey').value.trim();
     const envKey = (saved.overridden || []).includes('apiKey');
-    if (typed) kh.textContent = '保存后替换为新的 Key';
+    if (typed) kh.textContent = '移出焦点或按回车自动保存新 Key';
     else if (envKey) kh.innerHTML = '使用环境变量 <code>OCS_AI_KEY</code>：' + esc(saved.apiKeyMasked);
     else if (saved.apiKeySet) kh.innerHTML = '已保存：<code>' + esc(saved.apiKeyMasked) + '</code>';
     else if (local) kh.textContent = '本地服务通常无需 Key，可直接留空';
@@ -305,10 +334,9 @@
     }
 
     $('temperatureVal').textContent = Number($('temperature').value).toFixed(2);
-    $('savebar').classList.toggle('show', dirty);
 
     const qHint = $('qModeHint');
-    qHint.textContent = dirty ? '将使用未保存的修改（不写缓存）' : '使用已保存的配置';
+    qHint.textContent = dirty ? '将使用最新修改（不写缓存）' : '使用当前配置';
     qHint.className = dirty ? 'hint accent grow' : 'hint grow';
   }
 
@@ -331,6 +359,7 @@
     }
     syncProviders();
     syncHints();
+    scheduleAutoSave(250);
     if (!isLocalUrl(b.dataset.url) && !$('apiKey').value && !(saved && saved.apiKeySet)) {
       $('apiKey').focus();
     }
@@ -396,6 +425,7 @@
     if (act === 'del') models.splice(i, 1);
     renderModels();
     syncHints();
+    scheduleAutoSave(250);
   });
 
   function addModel(name) {
@@ -408,8 +438,18 @@
     models.push(name);
     renderModels();
     syncHints();
+    scheduleAutoSave(250);
     return true;
   }
+
+  $('reasoningEffort').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    reasoningEffort = b.dataset.v;
+    syncReasoningEffort();
+    syncHints();
+    scheduleAutoSave(150);
+  });
 
   $('addModel').addEventListener('click', () => {
     if (addModel($('newModel').value)) $('newModel').value = '';
@@ -489,6 +529,7 @@
     else models.push(b.dataset.m);
     renderModels();
     syncHints();
+    scheduleAutoSave(250);
   });
   $('pickerFilter').addEventListener('input', renderPicker);
   $('pickerClose').addEventListener('click', () => {
@@ -558,8 +599,7 @@
 
   $('copyBtn').addEventListener('click', async () => {
     if (await copyText(jsonText())) {
-      if (isDirty()) toast('已复制，记得保存底部未保存的修改');
-      else if (saved && !saved.configured) toast('已复制。注意：接口、Key 或模型尚未配置完整');
+      if (saved && !saved.configured) toast('已复制。注意：接口、Key 或模型尚未配置完整');
       else toast('已复制，粘贴到 OCS 的题库配置中', 'ok');
     } else {
       toast('复制失败，请展开「查看配置内容」手动复制', 'err');
@@ -578,7 +618,7 @@
     } catch (_) {}
   });
 
-  // ---------------- 读取 / 保存 ----------------
+  // ---------------- 读取 / 自动保存 ----------------
   async function loadConfig() {
     try {
       const d = await api('/api/config');
@@ -592,38 +632,94 @@
     }
   }
 
-  async function saveConfig() {
-    if (!isDirty()) return;
-    const err = validateForm();
-    if (err) {
-      if (err.id !== 'baseUrl') $('advCard').open = true;
-      $(err.id).focus();
-      toast(err.msg, 'err');
+  function scheduleAutoSave(delay = 600) {
+    if (!saved) return;
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (!isDirty()) {
+      if (!saving) setSaveBadge('', '已同步');
       return;
     }
-    const btn = $('saveBtn');
-    busy(btn, true, '保存中');
+    const err = validateForm();
+    if (err) {
+      setSaveBadge('warn', '输入待修正');
+      return;
+    }
+    if (!saving) setSaveBadge('saving', '待保存…');
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      saveConfig({ silent: true });
+    }, delay);
+  }
+
+  function applySavedMeta(c, sent) {
+    saved = c;
+    runtimePort = c.runtimePort || c.port;
+    lastConfigVer = c.configVersion || lastConfigVer;
+    $('addr').textContent = '127.0.0.1:' + runtimePort;
+    $('apiKey').placeholder = c.apiKeySet ? '已保存，留空则不修改' : c.localNoKey ? '本地服务可留空' : 'sk-...';
+
+    // 仅在 Key 已发送且当前不在编辑 Key 时清空输入框，避免打断用户输入
+    if (sent.apiKey && $('apiKey').value.trim() === sent.apiKey && document.activeElement !== $('apiKey')) {
+      $('apiKey').value = '';
+    }
+    baseline = JSON.stringify(Object.assign({}, sent, { apiKey: $('apiKey').value.trim() === sent.apiKey ? sent.apiKey : '' }));
+    syncHints();
+  }
+
+  async function saveConfig(opts = {}) {
+    const silent = !!opts.silent;
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (!isDirty()) {
+      if (!silent) toast('当前已是最新配置');
+      return;
+    }
+    const err = validateForm();
+    if (err) {
+      setSaveBadge('warn', '输入待修正');
+      if (!silent) {
+        if (err.id !== 'baseUrl') $('advCard').open = true;
+        $(err.id).focus();
+        toast(err.msg, 'err');
+      }
+      return;
+    }
+    if (saving) {
+      saveQueued = true;
+      return;
+    }
+    saving = true;
+    setSaveBadge('saving', '保存中…');
+    const sent = payload();
     try {
-      const d = await api('/api/config', payload());
+      const d = await api('/api/config', sent);
       if (!d.ok) throw new Error(d.error || '保存失败');
-      fillForm(d.config);
-      toast(d.portChanged ? '已保存，端口将在重启服务后生效' : '已保存并生效', 'ok');
+      applySavedMeta(d.config, sent);
+      setSaveBadge('ok', '已自动保存', 2200);
+      if (d.portChanged) toast('端口已保存，重启服务后生效');
+      else if (!silent) toast('已保存', 'ok');
       pollStatus();
     } catch (e) {
-      toast(e.message, 'err');
+      setSaveBadge('err', '保存失败');
+      toast('保存失败：' + e.message, 'err');
     } finally {
-      busy(btn, false);
+      saving = false;
+      if (saveQueued || isDirty()) {
+        saveQueued = false;
+        scheduleAutoSave(300);
+      }
     }
   }
 
-  $('saveBtn').addEventListener('click', saveConfig);
-  $('revertBtn').addEventListener('click', () => {
-    if (saved) fillForm(saved);
-  });
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
-      saveConfig();
+      saveConfig({ silent: false });
     }
   });
   window.addEventListener('beforeunload', (e) => {
@@ -633,32 +729,51 @@
     }
   });
 
-  // 按字段精准更新，避免每次输入都销毁重绘整个页面
+  // 按字段精准更新 + 自动保存
   $$('[data-cfg]').forEach((el) => {
+    const isKey = el.id === 'apiKey';
+    const isInstant = el.type === 'checkbox' || el.type === 'range';
     el.addEventListener(el.type === 'checkbox' ? 'change' : 'input', () => {
       if (el.id === 'baseUrl') {
         syncProviders();
         clearEndpointCache();
-      } else if (el.id === 'apiKey') {
+      } else if (isKey) {
         mstat = {};
         renderModels();
       } else if (el.id === 'port') {
         syncJson();
       }
       syncHints();
+      // API Key 不在打字中途自动清空，改在失焦 / 回车 / 粘贴时保存
+      if (!isKey) scheduleAutoSave(isInstant ? 250 : 650);
     });
+    if (el.type !== 'checkbox' && el.type !== 'range') {
+      el.addEventListener('blur', () => {
+        if (el.id === 'baseUrl') {
+          const v = $('baseUrl').value.trim();
+          const fixed = v.replace(/\/chat\/completions\/?$/i, '').replace(/\/+$/, '');
+          if (fixed !== v) {
+            $('baseUrl').value = fixed;
+            syncProviders();
+            syncHints();
+            if (/chat\/completions/i.test(v)) toast('已去掉末尾的 /chat/completions');
+          }
+        }
+        if (isDirty()) saveConfig({ silent: true });
+      });
+    }
   });
 
-  // 粘贴了完整的 /chat/completions 地址时自动修正
-  $('baseUrl').addEventListener('blur', () => {
-    const v = $('baseUrl').value.trim();
-    const fixed = v.replace(/\/chat\/completions\/?$/i, '').replace(/\/+$/, '');
-    if (fixed !== v) {
-      $('baseUrl').value = fixed;
-      syncProviders();
-      syncHints();
-      if (/chat\/completions/i.test(v)) toast('已去掉末尾的 /chat/completions');
+  $('apiKey').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('apiKey').blur();
     }
+  });
+  $('apiKey').addEventListener('paste', () => {
+    setTimeout(() => {
+      if ($('apiKey').value.trim()) saveConfig({ silent: true });
+    }, 150);
   });
 
   $('toggleKey').addEventListener('click', () => {
@@ -673,8 +788,11 @@
       $(k).value = v;
     });
     $('vision').checked = true;
+    reasoningEffort = '';
+    syncReasoningEffort();
     syncHints();
-    toast('已恢复默认值，保存后生效');
+    scheduleAutoSave(150);
+    toast('已恢复默认值', 'ok');
   });
 
   // ---------------- 测试 ----------------
@@ -899,11 +1017,19 @@
     const rows = logRows.filter(matchesFilter);
     box.innerHTML = rows.length
       ? rows
-          .map((l) => '<div class="log ' + (l.lv || '') + '"><span class="t">' + esc(l.t) + '</span><span class="m">' + esc(l.text) + '</span></div>')
+          .map((l) => {
+            const cls = ['log', l.lv || '', l.sub ? 'sub' : ''].filter(Boolean).join(' ');
+            return '<div class="' + cls + '"><span class="t">' + esc(l.t) + '</span><span class="m">' + esc(l.text) + '</span></div>';
+          })
           .join('')
       : '<div class="empty">' + (logRows.length ? '没有符合条件的日志' : '等待日志…') + '</div>';
     if (atBottom || !keepScroll) box.scrollTop = box.scrollHeight;
   }
+
+  $('logClear').addEventListener('click', () => {
+    logRows = [];
+    renderLogs(false);
+  });
 
   $('logFilter').addEventListener('click', (e) => {
     const b = e.target.closest('button');
