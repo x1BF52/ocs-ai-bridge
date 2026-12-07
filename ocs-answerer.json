@@ -1,0 +1,25 @@
+[
+  {
+    "name": "AI 题库",
+    "homepage": "http://127.0.0.1:8787/",
+    "url": "http://127.0.0.1:8787/query",
+    "method": "post",
+    "type": "GM_xmlhttpRequest",
+    "contentType": "json",
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "data": {
+      "v": "2",
+      "title": "${title}",
+      "type": "${type}",
+      "options": "${options}",
+      "images": {
+        "handler": "return (env) => env.images || []"
+      },
+      "suggestion_title": "${suggestion_title}",
+      "suggestion_options": "${suggestion_options}"
+    },
+    "handler": "return (res)=> (res && res.code===0 && res.data && res.data.answer) ? [res.data.question, res.data.answer] : undefined"
+  }
+]

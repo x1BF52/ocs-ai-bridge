@@ -1,0 +1,18 @@
+{
+  "port": 8787,
+  "baseUrl": "",
+  "apiKey": "",
+  "models": [],
+  "temperature": 0.2,
+  "maxTokens": 2048,
+  "timeoutMs": 90000,
+  "minIntervalMs": 3000,
+  "retriesPerModel": 2,
+  "cacheSize": 600,
+  "authHeader": "Authorization",
+  "authPrefix": "Bearer ",
+  "chatPath": "/chat/completions",
+  "modelsPath": "/models",
+  "promptAppend": "",
+  "vision": true
+}
