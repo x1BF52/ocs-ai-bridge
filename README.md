@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#)
 
-零依赖 · 单文件服务 · 自带 Web 控制台 · 支持图片题
+零依赖 · 开箱即用 · 自带 Web 控制台 · 支持图片题
 
 </div>
 
@@ -57,7 +57,7 @@ cd ocs-ai-bridge
 2. **选择模型**：点击「获取模型列表」，点选要使用的模型（可逐个测试）
 3. **接入 OCS**：保存配置后点击「复制题库配置」，粘贴到 OCS
 
-> 获取模型列表、连通性检查和单模型测试会直接使用页面上尚未保存的修改，可以先验证再保存。
+> 获取模型列表、连通性检查、单模型测试和试答均支持直接使用页面上尚未保存的修改，可以先验证再保存。
 
 默认开启「**关页即停**」：只要关闭所有控制台网页，后台服务会在 3 秒后自动退出（刷新网页不会误关）。如果希望关掉网页后继续在后台运行，取消勾选右上角「关页即停」即可；也可以随时点「停止服务」或执行 `node server.js --stop`。
 
@@ -214,8 +214,16 @@ curl -s http://127.0.0.1:8787/query \
 
 ```
 ocs-ai-bridge/
-├── server.js            服务端（零依赖）
-├── public/index.html    Web 控制台（单文件，无外部资源）
+├── server.js            入口、HTTP 路由、缓存与生命周期管理（零依赖）
+├── lib/
+│   ├── config.js        配置校验、持久化与环境变量覆盖保护
+│   ├── parser.js        题型归一化、选项/图片解析与答案提取
+│   └── upstream.js      请求串行队列、OpenAI 兼容调用与自动降级
+├── public/
+│   ├── index.html       Web 控制台页面
+│   ├── style.css        控制台样式（自适应浅色 / 深色模式）
+│   └── app.js           控制台交互逻辑
+├── test/run.js          零依赖自动化测试（npm test）
 ├── config.example.json  配置模板
 ├── ocs-answerer.json    默认端口下的题库配置示例
 ├── start.bat            Windows 启动脚本
@@ -224,6 +232,14 @@ ocs-ai-bridge/
 ```
 
 ## 更新日志
+
+### 1.4.0
+
+- 代码模块化重构：服务端拆分为 `server.js` + `lib/{config,parser,upstream}.js`，前端拆分为 `public/{index.html,style.css,app.js}`，新增零依赖自动化测试套件（`npm test`）
+- 答案解析修复：修复短英文选项（如 `DC`/`BAD`）被拆成字母、英文选项中的小写冠词 `a` 被误判为选项 `A`、数组选项未剥离 `A. ` 前缀、截断的 `<think>` 泄露为答案、填空题末尾引号被误删、截断 JSON 数组返回 `[` 等边界问题
+- 上游调用改进：新增 `max_tokens` → `max_completion_tokens` 自动降级（适配 o1/o3/gpt-5 等模型）；401 无效 Key 立即终止不再白白轮询备用模型；单模型测试提高 token 上限避免推理模型误判；本地地址（Ollama / LM Studio）无需填写假 Key
+- 前端交互与 Bug 修复：试答支持未保存草稿配置（`/api/test-query`，不污染缓存）；修复清空数值输入时被静默存成 `0`/`1`；修复多模型并发测试时加载状态被重绘冲掉；修复「答题」日志筛选遗漏缓存命中；切换服务商/地址自动清理过期测试状态；支持多标签页配置同步与切回即刷新
+- 生命周期与安全加固：关页即停遇到正在进行的答题请求时自动等待完成后再退出；管理接口 `Origin` 校验精确匹配当前端口；CLI 支持 `--port=8788` 写法与 Node.js 版本检查
 
 ### 1.3.0
 
