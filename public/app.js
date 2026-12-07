@@ -1075,7 +1075,9 @@
   });
 
   $('autoStop').addEventListener('change', async () => {
-    const val = $('autoStop').checked;
+    const el = $('autoStop');
+    const val = el.checked;
+    el.disabled = true;
     try {
       const d = await api('/api/config', { autoStopOnClose: val });
       if (!d.ok) throw new Error(d.error || '设置失败');
@@ -1084,9 +1086,12 @@
         lastConfigVer = d.config.configVersion || lastConfigVer;
       }
       toast(val ? '已开启：关闭所有控制台页面后将自动停止服务' : '已改为后台常驻：关闭网页后服务将继续运行', 'ok');
+      pollStatus();
     } catch (e) {
-      $('autoStop').checked = !val;
+      el.checked = !val;
       toast(e.message, 'err');
+    } finally {
+      el.disabled = false;
     }
   });
 
